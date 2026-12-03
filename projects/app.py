@@ -457,3 +457,4 @@ if user_query:
     st.session_state.messages.append({"role": "assistant", "content": full_response})
     sync_current_chat()
     st.rerun()
+  
