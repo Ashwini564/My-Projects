@@ -1,7 +1,7 @@
 import io
-import os
 import json
 import uuid
+import urllib.parse
 import importlib
 import streamlit as st
 import streamlit.components.v1 as components
@@ -12,26 +12,31 @@ importlib.reload(rag_pipeline)
 
 st.set_page_config(page_title="Hello, How can I help you!", layout="wide")
 
-HISTORY_FILE = "saved_chats.json"
-
-
-def load_all_chats():
-    if os.path.exists(HISTORY_FILE):
-        try:
-            with open(HISTORY_FILE, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except Exception:
-            return {}
-    return {}
-
-
-def save_all_chats(chats):
-    with open(HISTORY_FILE, "w", encoding="utf-8") as f:
-        json.dump(chats, f, ensure_ascii=False, indent=2)
-
+# Browser ke LocalStorage se sirf isi device ki chats load karein
+components.html(
+    """
+    <script>
+    const parentWin = window.parent;
+    const url = new URL(parentWin.location.href);
+    if (!url.searchParams.has("browser_synced")) {
+        const saved = parentWin.localStorage.getItem("novi_private_chats") || "{}";
+        url.searchParams.set("browser_synced", "1");
+        url.searchParams.set("init_chats", saved);
+        parentWin.location.replace(url.toString());
+    }
+    </script>
+    """,
+    height=0
+)
 
 if "all_chats" not in st.session_state:
-    st.session_state.all_chats = load_all_chats()
+    raw_init = st.query_params.get("init_chats", "{}")
+    try:
+        st.session_state.all_chats = json.loads(raw_init)
+    except Exception:
+        st.session_state.all_chats = {}
+    if "init_chats" in st.query_params:
+        del st.query_params["init_chats"]
 
 if "is_temp_chat" not in st.session_state:
     st.session_state.is_temp_chat = False
@@ -49,7 +54,6 @@ if "current_chat_id" not in st.session_state:
         new_id = str(uuid.uuid4())[:8]
         st.session_state.current_chat_id = new_id
         st.session_state.all_chats[new_id] = {"title": "New Chat", "messages": [], "custom_title": False}
-        save_all_chats(st.session_state.all_chats)
 
 if "doc_context" not in st.session_state:
     st.session_state.doc_context = ""
@@ -65,6 +69,18 @@ if "feedback" not in st.session_state:
 
 if "last_voice_id" not in st.session_state:
     st.session_state.last_voice_id = ""
+
+
+def save_to_browser_storage():
+    encoded = urllib.parse.quote(json.dumps(st.session_state.all_chats, ensure_ascii=False))
+    components.html(
+        f"""
+        <script>
+        window.parent.localStorage.setItem("novi_private_chats", decodeURIComponent("{encoded}"));
+        </script>
+        """,
+        height=0
+    )
 
 
 def sync_current_chat():
@@ -90,7 +106,7 @@ def sync_current_chat():
         "messages": msgs,
         "custom_title": custom
     }
-    save_all_chats(st.session_state.all_chats)
+    save_to_browser_storage()
 
 
 @st.cache_data(show_spinner=False)
@@ -105,9 +121,12 @@ voice_id = st.query_params.get("voice_id", "")
 if voice_text and voice_id != st.session_state.last_voice_id:
     st.session_state.last_voice_id = voice_id
     st.session_state.quick_prompt = voice_text
-    st.query_params.clear()
+    if "voice_q" in st.query_params:
+        del st.query_params["voice_q"]
+    if "voice_id" in st.query_params:
+        del st.query_params["voice_id"]
 
-# Top Header + Right Side Temporary Chat Checkbox (ChatGPT style)
+# Top Header + Right Side Temporary Chat Checkbox
 head_col, temp_col = st.columns([7.8, 2.2])
 with head_col:
     st.title("Hello, How can I help you!")
@@ -126,7 +145,6 @@ with temp_col:
         st.session_state.feedback = {}
         st.rerun()
 
-# Active messages load karein
 if st.session_state.is_temp_chat:
     st.session_state.messages = st.session_state.temp_messages
     st.info("🕵️ **Temporary Chat:** Yeh chat save nahi ho rahi hai. Untick karte hi yeh mit jayegi.")
@@ -148,7 +166,7 @@ with st.sidebar:
         st.session_state.edit_index = None
         st.session_state.feedback = {}
         st.session_state.renaming_chat_id = None
-        save_all_chats(st.session_state.all_chats)
+        save_to_browser_storage()
         st.rerun()
 
     st.divider()
@@ -188,7 +206,7 @@ with st.sidebar:
                     if new_name.strip():
                         st.session_state.all_chats[cid]["title"] = new_name.strip()
                         st.session_state.all_chats[cid]["custom_title"] = True
-                        save_all_chats(st.session_state.all_chats)
+                        save_to_browser_storage()
                     st.session_state.renaming_chat_id = None
                     st.rerun()
             with r_cancel:
@@ -220,7 +238,7 @@ with st.sidebar:
                             st.session_state.current_chat_id = new_id
                         elif st.session_state.current_chat_id == cid:
                             st.session_state.current_chat_id = list(st.session_state.all_chats.keys())[-1]
-                        save_all_chats(st.session_state.all_chats)
+                        save_to_browser_storage()
                         st.rerun()
 if st.session_state.doc_context:
     st.markdown("**Quick Actions:**")
