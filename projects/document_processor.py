@@ -1,5 +1,10 @@
+import base64
+import io
+
 import pypdf
 import docx
+from PIL import Image, ImageOps
+
 
 def extract_text_from_file(uploaded_file):
     """
@@ -28,3 +33,21 @@ def extract_text_from_file(uploaded_file):
         return f"File padhne mein error aaya: {str(e)}"
 
     return text.strip()
+
+
+def image_to_base64(file_bytes, max_side=1024):
+    """
+    Image ko chhota (resize) karke JPEG base64 text mein badalta hai.
+    Isse Groq ko image bhejna fast aur safe hota hai (size limit ke andar).
+    Error aaye to None return karta hai.
+    """
+    try:
+        img = Image.open(io.BytesIO(file_bytes))
+        img = ImageOps.exif_transpose(img)   # phone photos ko seedha karta hai
+        img = img.convert("RGB")             # PNG transparency hatata hai
+        img.thumbnail((max_side, max_side))  # badi image ko chhota karta hai
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=85)
+        return base64.b64encode(buf.getvalue()).decode("utf-8")
+    except Exception:
+        return None
